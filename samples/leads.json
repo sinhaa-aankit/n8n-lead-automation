@@ -1,0 +1,179 @@
+[
+  {
+    "expect": "accepted",
+    "highValue": true,
+    "note": "high-value lead",
+    "body": {
+      "name": "Ava Thompson",
+      "email": "ava@brightpath.example",
+      "company": "Brightpath Analytics",
+      "budget": 25000,
+      "source": "website",
+      "message": "Need a reporting dashboard for 40 stores."
+    }
+  },
+  {
+    "expect": "accepted",
+    "note": "normal lead",
+    "body": {
+      "name": "Liam Chen",
+      "email": "liam.chen@northwind.example",
+      "company": "Northwind Dev",
+      "budget": 4500,
+      "source": "linkedin"
+    }
+  },
+  {
+    "expect": "accepted",
+    "highValue": true,
+    "note": "budget written as 12k",
+    "body": {
+      "name": "Sofia Garcia",
+      "email": "sofia@garcia-design.example",
+      "company": "Garcia Design",
+      "budget": "12k",
+      "source": "referral"
+    }
+  },
+  {
+    "expect": "accepted",
+    "note": "mixed-case email is normalised",
+    "body": {
+      "name": "Noah Patel",
+      "email": "NOAH@Patel-Logistics.example",
+      "company": "Patel Logistics",
+      "budget": 7000
+    }
+  },
+  {
+    "expect": "duplicate",
+    "note": "same person as #2: different case and trailing space",
+    "body": {
+      "name": "Liam Chen",
+      "email": " Liam.Chen@Northwind.example ",
+      "budget": 5000,
+      "source": "website"
+    }
+  },
+  {
+    "expect": "rejected",
+    "note": "missing email",
+    "body": { "name": "Grace Lee", "company": "Lee & Sons", "budget": 3000 }
+  },
+  {
+    "expect": "rejected",
+    "note": "invalid email",
+    "body": { "name": "Henry Ford", "email": "henry-at-fordworks", "budget": 2000 }
+  },
+  {
+    "expect": "accepted",
+    "note": "budget written as $8,500",
+    "body": {
+      "name": "Mia Rossi",
+      "email": "mia@rossi.example",
+      "company": "Rossi & Co",
+      "budget": "$8,500",
+      "source": "google ads"
+    }
+  },
+  {
+    "expect": "rejected",
+    "note": "missing name",
+    "body": { "email": "anon@nowhere.example", "budget": 1000 }
+  },
+  {
+    "expect": "accepted",
+    "highValue": true,
+    "note": "high-value lead",
+    "body": {
+      "name": "Ethan Brooks",
+      "email": "ethan@brooksandco.example",
+      "company": "Brooks & Co",
+      "budget": 150000,
+      "source": "event",
+      "phone": "(415) 555-0134"
+    }
+  },
+  {
+    "expect": "duplicate",
+    "note": "same person as #1 sends a phone number: CRM merges it, no second row or alert",
+    "body": {
+      "name": "Ava Thompson",
+      "email": "ava@brightpath.example",
+      "phone": "+1 212 555 0199"
+    }
+  },
+  {
+    "expect": "rejected",
+    "note": "budget is not a number",
+    "body": { "name": "Olivia Martin", "email": "olivia@martin-studio.example", "budget": "lots" }
+  },
+  {
+    "expect": "rejected",
+    "note": "bot: hidden honeypot field filled in",
+    "body": {
+      "name": "Cheap SEO",
+      "email": "seo@spam.example",
+      "website": "http://spam.example",
+      "message": "Buy backlinks"
+    }
+  },
+  {
+    "expect": "accepted",
+    "note": "international phone is normalised",
+    "body": {
+      "name": "Lucas Silva",
+      "email": "lucas@silva.example",
+      "company": "Silva Agro",
+      "phone": "+55 11 91234-5678",
+      "budget": 9000
+    }
+  },
+  {
+    "expect": "rejected",
+    "note": "phone too short",
+    "body": { "name": "Ruby Adams", "email": "ruby@adams.example", "phone": "123" }
+  },
+  {
+    "expect": "accepted-or-duplicate",
+    "batch": "same-moment",
+    "highValue": true,
+    "note": "sent at the same moment as #17",
+    "body": {
+      "firstName": "Emma",
+      "lastName": "Wilson",
+      "email": "emma.wilson@fernhill.example",
+      "company": "Fernhill Trust",
+      "budget": 30000
+    }
+  },
+  {
+    "expect": "accepted-or-duplicate",
+    "batch": "same-moment",
+    "note": "identical lead sent at the same moment as #16",
+    "body": {
+      "firstName": "Emma",
+      "lastName": "Wilson",
+      "email": "emma.wilson@fernhill.example",
+      "company": "Fernhill Trust",
+      "budget": 30000
+    }
+  },
+  { "expect": "rejected", "note": "body is an array, not an object", "body": ["junk", 42] },
+  {
+    "expect": "accepted",
+    "note": "zero budget is valid",
+    "body": {
+      "name": "Zoe Kim",
+      "email": "zoe@kimfoods.example",
+      "company": "Kim Foods",
+      "budget": 0,
+      "source": "website"
+    }
+  },
+  {
+    "expect": "duplicate",
+    "note": "same person as #3, upper-case email",
+    "body": { "name": "Sofia Garcia", "email": "SOFIA@GARCIA-DESIGN.EXAMPLE", "budget": "15k" }
+  }
+]

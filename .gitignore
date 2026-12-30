@@ -1,0 +1,9 @@
+node_modules/
+coverage/
+e2e-output/
+crm/data/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store

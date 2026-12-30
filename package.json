@@ -1,0 +1,36 @@
+{
+  "name": "n8n-lead-automation",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lead capture and routing with n8n: validate, dedupe by email, Google Sheets, a CRM upsert, Slack alerts for high-value leads, and an error branch with retries.",
+  "author": "Ankit Kumar Sinha",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "pino": "^9.14.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^15.15.0",
+    "prettier": "^3.10.3",
+    "supertest": "^7.3.2"
+  },
+  "scripts": {
+    "start:crm": "node crm/src/server.js",
+    "build:workflows": "node scripts/build-workflows.mjs",
+    "check:workflows": "node scripts/build-workflows.mjs --check",
+    "send-leads": "node scripts/send-sample-leads.mjs",
+    "test": "node --test test/",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=crm/src/** --test-coverage-include=scripts/send-sample-leads.mjs --test-coverage-include=workflows/code/** --test-coverage-exclude=crm/src/server.js test/",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  }
+}

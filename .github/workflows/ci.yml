@@ -65,6 +65,13 @@ jobs:
           set -a; . ./.env; set +a
           node scripts/e2e-check.mjs
           cat e2e-output/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Screenshots for the README (best effort)
+        continue-on-error: true
+        run: |
+          npm install --no-save playwright@1
+          npx playwright install --with-deps chromium
+          set -a; . ./.env; set +a
+          node scripts/screenshots.mjs
       - name: Service logs
         if: always()
         run: |

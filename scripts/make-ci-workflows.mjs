@@ -11,6 +11,8 @@ const unwrap = (expression) => {
   return match[1];
 };
 
+export const SHOWCASE_ID = 'LdIntakeShowcse1';
+
 export function toCiVariant(workflow) {
   const nodes = workflow.nodes.map((node) => {
     if (node.type !== 'n8n-nodes-base.googleSheets') return node;
@@ -45,5 +47,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     'e2e-output/workflows/error-handler.json',
     `${JSON.stringify(buildErrorWorkflow(), null, 2)}\n`,
   );
-  console.log('wrote e2e-output/workflows/{lead-intake,error-handler}.json');
+  // The exported workflow itself, unchanged apart from its id, imported inactive so the editor
+  // screenshots show the real Google Sheets node.
+  writeFileSync(
+    'e2e-output/workflows/lead-intake-showcase.json',
+    `${JSON.stringify({ ...buildMainWorkflow(), id: SHOWCASE_ID }, null, 2)}\n`,
+  );
+  console.log('wrote e2e-output/workflows/');
 }

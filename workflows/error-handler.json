@@ -1,0 +1,129 @@
+{
+  "id": "LdErrorHandler01",
+  "name": "Lead intake: error handler",
+  "active": false,
+  "nodes": [
+    {
+      "id": "b2000000-0000-4000-8000-000000000001",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "b2000000-0000-4000-8000-000000000002",
+      "name": "Format error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "function formatError(data) {\n  const execution = (data && data.execution) || {};\n  const workflow = (data && data.workflow) || {};\n  const error = execution.error || {};\n  const message = String(error.message || 'Unknown error').slice(0, 1000);\n  const stage = execution.lastNodeExecuted || (error.node && error.node.name) || 'unknown';\n\n  return {\n    workflow: workflow.name || 'unknown workflow',\n    stage,\n    message,\n    executionId: execution.id != null ? String(execution.id) : null,\n    slack: {\n      text: `Lead automation failed at \"${stage}\": ${message}`,\n      blocks: [\n        {\n          type: 'section',\n          text: {\n            type: 'mrkdwn',\n            text: `:rotating_light: *Lead automation failed*\\n*Workflow:* ${workflow.name || 'unknown'}\\n*Step:* ${stage}\\n*Error:* ${message}`,\n          },\n        },\n        ...(execution.url\n          ? [\n              {\n                type: 'context',\n                elements: [\n                  { type: 'mrkdwn', text: `<${execution.url}|Open the execution in n8n>` },\n                ],\n              },\n            ]\n          : []),\n      ],\n    },\n  };\n}\n\nreturn { json: formatError($json) };\n"
+      }
+    },
+    {
+      "id": "b2000000-0000-4000-8000-000000000003",
+      "name": "Log to CRM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_BASE_URL }}/api/errors",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.CRM_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: $json.workflow, stage: $json.stage, message: $json.message, executionId: $json.executionId }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "b2000000-0000-4000-8000-000000000004",
+      "name": "Slack: alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Format error').first().json.slack) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format error": {
+      "main": [
+        [
+          {
+            "node": "Log to CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to CRM": {
+      "main": [
+        [
+          {
+            "node": "Slack: alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

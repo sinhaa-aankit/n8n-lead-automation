@@ -1,0 +1,729 @@
+{
+  "id": "LdIntakeWorkflw1",
+  "name": "Lead intake: validate, dedupe, sheet, CRM, Slack",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "name": "Lead webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "6f1d3c2a-4b5e-4f60-9a7b-8c9d0e1f2a3b",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "name": "Token valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "a1000000-0000-4000-8000-000000000002-c1",
+              "leftValue": "={{ !!$env.LEAD_WEBHOOK_TOKEN && $json.headers['x-lead-token'] === $env.LEAD_WEBHOOK_TOKEN }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "name": "Respond 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        500
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'unauthorized' }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "name": "Validate & normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "function validateLead(body) {\n  const errors = [];\n  const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};\n  if (input !== body) errors.push({ field: 'body', message: 'expected a JSON object' });\n\n  const text = (value, max) => {\n    if (value === undefined || value === null) return null;\n    if (typeof value !== 'string' && typeof value !== 'number') return null;\n    // Strip control characters (keeps line breaks in messages) and collapse spaces.\n    const cleaned = String(value)\n      .replace(/[\\u0000-\\u0009\\u000B-\\u001F\\u007F]/g, '')\n      .replace(/[ \\t]+/g, ' ')\n      .trim();\n    if (!cleaned) return null;\n    return cleaned.length > max ? cleaned.slice(0, max) : cleaned;\n  };\n\n  // Honeypot: a hidden form field people never fill in, bots usually do.\n  if (text(input.website, 200)) {\n    errors.push({ field: 'website', message: 'spam check failed' });\n  }\n\n  const email = text(input.email, 254)?.toLowerCase() ?? null;\n  if (!email) {\n    errors.push({ field: 'email', message: 'required' });\n  } else if (!/^[^\\s@]+@[^\\s@]+\\.[a-z]{2,}$/i.test(email) || email.includes('..')) {\n    errors.push({ field: 'email', message: 'not a valid email address' });\n  }\n\n  const name =\n    text(input.name, 120) ?? text([input.firstName, input.lastName].filter(Boolean).join(' '), 120);\n  if (!name) errors.push({ field: 'name', message: 'required' });\n\n  let phone = text(input.phone, 40);\n  if (phone) {\n    const digits = phone.replace(/\\D/g, '');\n    if (digits.length < 7 || digits.length > 15) {\n      errors.push({ field: 'phone', message: 'expected 7 to 15 digits' });\n    } else {\n      phone = (phone.trim().startsWith('+') ? '+' : '') + digits;\n    }\n  }\n\n  // Accepts 12000, \"12000\", \"$12,000\", \"12k\", \"1.5m\".\n  let budget = null;\n  if (input.budget !== undefined && input.budget !== null && input.budget !== '') {\n    const raw = String(input.budget)\n      .trim()\n      .toLowerCase()\n      .replace(/[$,\\s]/g, '');\n    const match = /^(\\d+(?:\\.\\d+)?)([km])?$/.exec(raw);\n    if (!match) {\n      errors.push({ field: 'budget', message: 'expected a number' });\n    } else {\n      const multiplier = match[2] === 'k' ? 1_000 : match[2] === 'm' ? 1_000_000 : 1;\n      budget = Math.round(Number(match[1]) * multiplier);\n      if (budget > 100_000_000) errors.push({ field: 'budget', message: 'too large' });\n    }\n  }\n\n  const lead = {\n    email,\n    name,\n    company: text(input.company, 160),\n    phone,\n    budget,\n    source: text(input.source, 60)?.toLowerCase() ?? 'website',\n    message: text(input.message, 2000),\n  };\n\n  return { valid: errors.length === 0, errors, lead };\n}\n\nreturn { json: { ...validateLead($json.body), receivedAt: new Date().toISOString() } };\n"
+      }
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000005",
+      "name": "Valid lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "a1000000-0000-4000-8000-000000000005-c1",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000006",
+      "name": "Respond 422",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        500
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'rejected', errors: $json.errors }) }}",
+        "options": {
+          "responseCode": 422
+        }
+      }
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000007",
+      "name": "CRM: upsert contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $env.CRM_BASE_URL }}/api/contacts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.CRM_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.lead) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000008",
+      "name": "New or unfinished?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "a1000000-0000-4000-8000-000000000008-c1",
+              "leftValue": "={{ $json.claimed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000009",
+      "name": "Respond duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        480
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'duplicate', contactId: $json.contact.id }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000010",
+      "name": "Google Sheets: append or update",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $env.GOOGLE_SHEET_ID }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "submitted_at": "={{ $('Validate & normalize').first().json.receivedAt }}",
+            "name": "={{ $json.contact.name }}",
+            "email": "={{ $json.contact.email }}",
+            "company": "={{ $json.contact.company ?? '' }}",
+            "phone": "={{ $json.contact.phone ?? '' }}",
+            "budget": "={{ $json.contact.budget ?? '' }}",
+            "source": "={{ $json.contact.source ?? '' }}",
+            "message": "={{ $json.contact.message ?? '' }}",
+            "crm_id": "={{ $json.contact.id }}"
+          },
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": [
+            {
+              "id": "submitted_at",
+              "displayName": "submitted_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "budget",
+              "displayName": "budget",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "crm_id",
+              "displayName": "crm_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000011",
+      "name": "High value?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "a1000000-0000-4000-8000-000000000011-c1",
+              "leftValue": "={{ ($('CRM: upsert contact').first().json.contact.budget ?? 0) >= Number($env.HIGH_VALUE_THRESHOLD || 10000) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000012",
+      "name": "Slack: high-value alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify((() => {\n  const c = $('CRM: upsert contact').first().json.contact;\n  const money = '$' + Number(c.budget).toLocaleString('en-US');\n  return {\n    text: 'High-value lead: ' + c.name + (c.company ? ' (' + c.company + ')' : '') + ', budget ' + money,\n    blocks: [\n      { type: 'header', text: { type: 'plain_text', text: ':moneybag: New high-value lead' } },\n      { type: 'section', fields: [\n        { type: 'mrkdwn', text: '*Name*\\n' + c.name },\n        { type: 'mrkdwn', text: '*Company*\\n' + (c.company || '-') },\n        { type: 'mrkdwn', text: '*Budget*\\n' + money },\n        { type: 'mrkdwn', text: '*Email*\\n' + c.email },\n      ] },\n      { type: 'context', elements: [{ type: 'mrkdwn', text: 'Source: ' + (c.source || '-') + ' · CRM #' + c.id }] },\n    ],\n  };\n})()) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000013",
+      "name": "CRM: mark synced",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_BASE_URL }}/api/contacts/{{ $('CRM: upsert contact').first().json.contact.id }}/synced",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.CRM_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000014",
+      "name": "Respond accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2200,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'accepted', contactId: $('CRM: upsert contact').first().json.contact.id, created: $('CRM: upsert contact').first().json.created, highValue: ($('CRM: upsert contact').first().json.contact.budget ?? 0) >= Number($env.HIGH_VALUE_THRESHOLD || 10000) }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000015",
+      "name": "Log failure to CRM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        760
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_BASE_URL }}/api/errors",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.CRM_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: $workflow.name, stage: $prevNode.name, message: String(($json.error && $json.error.message) || $json.error || 'unknown error').slice(0, 1000), executionId: $execution.id, leadEmail: ($('Validate & normalize').first().json.lead || {}).email || null }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000016",
+      "name": "Slack: failure alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        760
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: ':rotating_light: Lead automation failed at \"' + ($json.stage || 'an external call') + '\" for ' + (($('Validate & normalize').first().json.lead || {}).email || 'unknown lead') + '. The sender was asked to retry; details are in the CRM error log.' }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a1000000-0000-4000-8000-000000000017",
+      "name": "Respond 502",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        760
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'error', retryable: true, message: 'The lead could not be processed. Please retry.' }) }}",
+        "options": {
+          "responseCode": 502
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Lead webhook": {
+      "main": [
+        [
+          {
+            "node": "Token valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Token valid?": {
+      "main": [
+        [
+          {
+            "node": "Validate & normalize",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & normalize": {
+      "main": [
+        [
+          {
+            "node": "Valid lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid lead?": {
+      "main": [
+        [
+          {
+            "node": "CRM: upsert contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 422",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM: upsert contact": {
+      "main": [
+        [
+          {
+            "node": "New or unfinished?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log failure to CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New or unfinished?": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets: append or update",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets: append or update": {
+      "main": [
+        [
+          {
+            "node": "High value?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log failure to CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High value?": {
+      "main": [
+        [
+          {
+            "node": "Slack: high-value alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "CRM: mark synced",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack: high-value alert": {
+      "main": [
+        [
+          {
+            "node": "CRM: mark synced",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log failure to CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM: mark synced": {
+      "main": [
+        [
+          {
+            "node": "Respond accepted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log failure to CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log failure to CRM": {
+      "main": [
+        [
+          {
+            "node": "Slack: failure alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack: failure alert": {
+      "main": [
+        [
+          {
+            "node": "Respond 502",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "LdErrorHandler01",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "tags": []
+}

@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - name: Exported workflow JSON matches its source
+        run: npm run check:workflows
+      - run: npm run test:coverage
+
+  e2e:
+    name: End-to-end in real n8n (Docker)
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE: docker compose -f docker-compose.yml -f docker-compose.ci.yml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Generate throwaway secrets for this run
+        run: |
+          {
+            echo "N8N_ENCRYPTION_KEY=$(openssl rand -hex 24)"
+            echo "LEAD_WEBHOOK_TOKEN=$(openssl rand -hex 16)"
+            echo "CRM_API_KEY=$(openssl rand -hex 16)"
+            echo "SYNC_CLAIM_TTL_MS=5000"
+            echo "HIGH_VALUE_THRESHOLD=10000"
+            echo "GOOGLE_SHEET_ID=ci-not-used"
+            echo "PUBLISH_IDS=LdIntakeWorkflw1"
+          } > .env
+      - name: Build the CI copy of the workflows (Sheets node -> mock sink)
+        run: node scripts/make-ci-workflows.mjs
+      - name: Start n8n, the CRM and the mock sink; import and publish the workflows
+        run: $COMPOSE up -d --build
+      - name: Send the sample leads and check every side effect
+        run: |
+          set -a; . ./.env; set +a
+          node scripts/e2e-check.mjs
+          cat e2e-output/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Service logs
+        if: always()
+        run: |
+          mkdir -p e2e-output
+          $COMPOSE ps -a
+          $COMPOSE logs --no-color > e2e-output/compose.log 2>&1 || true
+          tail -n 150 e2e-output/compose.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-output
+          path: e2e-output/
+          if-no-files-found: ignore

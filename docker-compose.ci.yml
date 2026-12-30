@@ -1,0 +1,34 @@
+# CI only: no Google or Slack account there. A mock sink records Slack posts and stands in for
+# the Google Sheets API; the Sheets node is swapped for an HTTP call to it
+# (scripts/make-ci-workflows.mjs). Everything else is the exported workflow, running in real n8n.
+services:
+  mock-sink:
+    image: node:22-alpine
+    working_dir: /srv
+    command: ['node', 'mock-sink.mjs']
+    volumes:
+      - ./scripts/mock-sink.mjs:/srv/mock-sink.mjs:ro
+    ports:
+      - '127.0.0.1:4100:4100'
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4100/__state >/dev/null || exit 1']
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  n8n-import:
+    profiles: !reset []
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./e2e-output/workflows:/workflows:ro
+      - ./n8n/import.sh:/import.sh:ro
+
+  n8n:
+    environment:
+      SLACK_WEBHOOK_URL: http://mock-sink:4100/slack
+      SHEETS_STANDIN_URL: http://mock-sink:4100/sheets/leads
+    depends_on:
+      n8n-import:
+        condition: service_completed_successfully
+      mock-sink:
+        condition: service_healthy
